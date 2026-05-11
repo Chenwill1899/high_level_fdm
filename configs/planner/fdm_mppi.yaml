@@ -1,0 +1,9 @@
+num_samples: 2048
+horizon: 15
+iterations: 4
+temperature: 1.0
+noise_beta: 0.85
+goal_weight: 4.0
+risk_weight: 10.0
+action_rate_weight: 0.03
+risk_threshold: 0.45

@@ -1,0 +1,84 @@
+seed: 7
+run_dir: runs/cube_mvp
+
+data:
+  raw_dir: data/raw/cube_mvp
+  dataset_dir: data/datasets/cube_mvp
+  num_train_episodes: 80
+  num_val_episodes: 16
+  episode_steps: 180
+  dt: 0.1
+  history_len: 10
+  horizon: 12
+  stride: 1
+  train_split: train
+  val_split: val
+  risk_names: [collision, high_cost, stuck, tracking_failure, untraversable, any]
+
+collect:
+  env: cube2d
+  map_size: 64
+  map_resolution: 0.10
+  map_channels: [occupancy, cost, unknown]
+  world_size: 8.0
+  num_obstacles: 10
+  action_min: [-0.8, -0.45, -1.2]
+  action_max: [ 0.8,  0.45,  1.2]
+  command_time_correlation: 0.92
+  command_noise_std: [0.20, 0.12, 0.35]
+  robot_radius: 0.25
+  stuck_window: 8
+
+model:
+  name: path_conditioned_residual_gru
+  state_dim: 10        # rel pose history 4 + measured twist 3 + previous command 3
+  action_dim: 3
+  pose_dim: 4          # x, y, sin(theta), cos(theta)
+  risk_dim: 6
+  map_channels: 3
+  map_size: 64
+  map_resolution: 0.10
+  dt: 0.1
+  hidden_dim: 128
+  history_gru_layers: 1
+  decoder_gru_layers: 2
+  action_embed_dim: 32
+  map_embed_dim: 128
+  path_sample_radius_cells: [0, 2, -2]
+  dropout: 0.10
+
+train:
+  device: auto
+  epochs: 15
+  batch_size: 256
+  num_workers: 0
+  lr: 0.0008
+  weight_decay: 0.0001
+  grad_clip_norm: 1.0
+  log_interval: 50
+  val_interval: 1
+  save_best_metric: val/fde
+  pose_weight: 1.0
+  risk_weight: 0.7
+  stop_weight: 0.2
+  risk_pos_weight: [4.0, 2.0, 4.0, 3.0, 3.0, 4.0]
+
+planner:
+  num_samples: 768
+  horizon: 12
+  dt: 0.1
+  iterations: 3
+  temperature: 1.0
+  action_min: [-0.8, -0.45, -1.2]
+  action_max: [ 0.8,  0.45,  1.2]
+  noise_std: [0.30, 0.18, 0.45]
+  noise_beta: 0.85
+  goal_weight: 4.0
+  risk_weight: 9.0
+  terminal_heading_weight: 0.2
+  action_rate_weight: 0.05
+  risk_threshold: 0.45
+  max_steps: 160
+  goal_tolerance: 0.35
+  start: [-3.0, -3.0, 0.0]
+  goal: [3.2, 3.2, 0.0]

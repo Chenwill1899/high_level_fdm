@@ -1,0 +1,16 @@
+name: path_conditioned_residual_gru
+state_dim: 10
+action_dim: 3
+pose_dim: 4
+risk_dim: 6
+map_channels: 3
+map_size: 64
+map_resolution: 0.10
+dt: 0.1
+hidden_dim: 128
+history_gru_layers: 1
+decoder_gru_layers: 2
+action_embed_dim: 32
+map_embed_dim: 128
+path_sample_radius_cells: [0, 2, -2]
+dropout: 0.10
