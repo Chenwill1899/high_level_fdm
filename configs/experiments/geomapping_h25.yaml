@@ -1,0 +1,83 @@
+seed: 7
+run_dir: runs/geomapping_data1_h25
+
+data:
+  geomapping_root: /home/mexxiie/prj/Geomapping_ros2/results/data1
+  raw_dir: data/raw/geomapping_data1_h25
+  dataset_dir: data/datasets/geomapping_data1_h25
+  num_train_episodes: 480
+  num_val_episodes: 120
+  dt: 0.1
+  history_len: 10
+  horizon: 25
+  stride: 1
+  train_split: train
+  val_split: val
+  risk_names: [collision, high_cost, stuck, tracking_failure, untraversable, any]
+  tensorboard:
+    enabled: true
+    log_dir: runs/geomapping_data1_h25/tensorboard/dataset
+    num_samples: 16
+
+geomapping:
+  map_layer: reward_cost
+  map_size: 64
+  map_max_age_s: 0.75
+  map_max_cost: 100.0
+  collision_threshold: 0.95
+  high_cost_threshold: 0.65
+  untraversable_threshold: 0.85
+
+model:
+  name: geomapping_single_channel_h25
+  state_dim: 10
+  action_dim: 3
+  pose_dim: 4
+  risk_dim: 6
+  map_channels: 1
+  map_size: 64
+  map_resolution: 0.10
+  dt: 0.1
+  hidden_dim: 128
+  history_gru_layers: 1
+  decoder_gru_layers: 2
+  action_embed_dim: 32
+  map_embed_dim: 128
+  path_sample_radius_cells: [0, 2, -2]
+  dropout: 0.10
+
+train:
+  device: auto
+  epochs: 20
+  batch_size: 256
+  num_workers: 0
+  lr: 0.0008
+  weight_decay: 0.0001
+  grad_clip_norm: 1.0
+  log_interval: 50
+  val_interval: 1
+  save_best_metric: val/fde
+  pose_weight: 1.0
+  risk_weight: 0.7
+  stop_weight: 0.2
+  risk_pos_weight: [4.0, 2.0, 4.0, 3.0, 3.0, 4.0]
+
+planner:
+  num_samples: 896
+  horizon: 25
+  dt: 0.1
+  iterations: 3
+  temperature: 1.0
+  action_min: [0.0, -0.30, -1.2]
+  action_max: [1.0, 0.30, 1.2]
+  noise_std: [0.42, 0.18, 0.24]
+  noise_beta: 0.85
+  goal_weight: 2.4
+  risk_weight: 10.0
+  terminal_heading_weight: 0.35
+  action_rate_weight: 2.4
+  risk_threshold: 0.45
+  max_steps: 1200
+  goal_tolerance: 0.5
+  start: [0.0, 0.0, 0.0]
+  goal: [18.0, 5.0, 0.0]

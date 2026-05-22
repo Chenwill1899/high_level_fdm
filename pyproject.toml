@@ -25,6 +25,7 @@ hfdm-train = "hfdm.cli.train:main"
 hfdm-evaluate = "hfdm.cli.evaluate:main"
 hfdm-plan-test = "hfdm.cli.plan_test:main"
 hfdm-export = "hfdm.cli.export_model:main"
+hfdm-convert-geomapping = "hfdm.cli.convert_geomapping:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
