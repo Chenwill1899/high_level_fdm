@@ -17,6 +17,7 @@ from hfdm.data.schema import RISK_NAMES
 class GeomappingConversionConfig:
     map_size: int = 64
     dt: float = 0.1
+    resample_to_dt: bool = False
     map_layer: str = "reward_cost"
     map_max_age_s: float = 0.75
     map_max_cost: float = 100.0
@@ -40,6 +41,7 @@ def convert_geomapping_episode(
     *,
     map_size: int = 64,
     dt: float = 0.1,
+    resample_to_dt: bool = False,
     map_layer: str = "reward_cost",
     map_max_age_s: float = 0.75,
     map_max_cost: float = 100.0,
@@ -50,6 +52,7 @@ def convert_geomapping_episode(
     cfg = GeomappingConversionConfig(
         map_size=map_size,
         dt=dt,
+        resample_to_dt=resample_to_dt,
         map_layer=map_layer,
         map_max_age_s=map_max_age_s,
         map_max_cost=map_max_cost,
@@ -77,15 +80,24 @@ def convert_geomapping_episode(
     dropped_stale = 0
     dropped_bounds = 0
 
-    for index, stamp in enumerate(odom_stamps):
+    sample_stamps = _resample_stamps(odom_stamps, cfg.dt) if cfg.resample_to_dt else odom_stamps
+
+    for index, stamp in enumerate(sample_stamps):
         map_index = _nearest_index(map_stamps, stamp)
         if map_index is None or abs(float(map_stamps[map_index]) - float(stamp)) > cfg.map_max_age_s:
             dropped_stale += 1
             continue
-        pose = np.asarray(
-            [odom["x"][index], odom["y"][index], odom["yaw"][index]],
-            dtype=np.float32,
-        )
+        if cfg.resample_to_dt:
+            pose, twist = _interpolate_odom_sample(odom, odom_stamps, float(stamp))
+        else:
+            pose = np.asarray(
+                [odom["x"][index], odom["y"][index], odom["yaw"][index]],
+                dtype=np.float32,
+            )
+            twist = np.asarray(
+                [odom["vx"][index], odom["vy"][index], odom["wz"][index]],
+                dtype=np.float32,
+            )
         patch = _sample_robot_centered_patch(
             reward_cost[map_index],
             width=int(np.asarray(map_npz["width"])[map_index]),
@@ -101,7 +113,7 @@ def convert_geomapping_episode(
             continue
         cmd_index = _previous_or_first_index(cmd_stamps, stamp)
         states.append([float(pose[0]), float(pose[1]), float(pose[2])])
-        twists.append([float(odom["vx"][index]), float(odom["vy"][index]), float(odom["wz"][index])])
+        twists.append([float(twist[0]), float(twist[1]), float(twist[2])])
         sampled_commands.append(cmd_values[cmd_index])
         maps.append(patch[None, :, :])
         local_costs.append(float(patch[cfg.map_size // 2, cfg.map_size // 2]))
@@ -116,6 +128,7 @@ def convert_geomapping_episode(
         twists_arr,
         commands_arr,
         local_cost_arr,
+        dt=cfg.dt,
         collision_threshold=cfg.collision_threshold,
         high_cost_threshold=cfg.high_cost_threshold,
         untraversable_threshold=cfg.untraversable_threshold,
@@ -131,6 +144,8 @@ def convert_geomapping_episode(
         "map_max_cost": cfg.map_max_cost,
         "risk_names": list(RISK_NAMES),
         "input_odom_samples": int(len(odom_stamps)),
+        "sampled_odom_samples": int(len(sample_stamps)),
+        "resample_to_dt": bool(cfg.resample_to_dt),
         "valid_samples": int(len(states_arr)),
         "dropped_stale_samples": int(dropped_stale),
         "dropped_out_of_bounds_samples": int(dropped_bounds),
@@ -175,6 +190,7 @@ def convert_geomapping_dataset(
             episode_dir,
             map_size=cfg.map_size,
             dt=cfg.dt,
+            resample_to_dt=cfg.resample_to_dt,
             map_layer=cfg.map_layer,
             map_max_age_s=cfg.map_max_age_s,
             map_max_cost=cfg.map_max_cost,
@@ -223,6 +239,43 @@ def _time_column(columns: dict[str, np.ndarray]) -> np.ndarray:
     if "rel_t" in columns:
         return np.asarray(columns["rel_t"], dtype=np.float64)
     raise KeyError("CSV must contain stamp or rel_t")
+
+
+def _resample_stamps(stamps: np.ndarray, dt: float) -> np.ndarray:
+    stamps = np.asarray(stamps, dtype=np.float64)
+    if stamps.size <= 1 or dt <= 0.0:
+        return stamps
+    start = float(stamps[0])
+    stop = float(stamps[-1])
+    count = int(np.floor((stop - start) / float(dt))) + 1
+    if count <= 1:
+        return stamps[:1]
+    return (start + np.arange(count, dtype=np.float64) * float(dt)).astype(np.float64)
+
+
+def _interpolate_odom_sample(
+    odom: dict[str, np.ndarray],
+    stamps: np.ndarray,
+    stamp: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    yaw_unwrapped = np.unwrap(np.asarray(odom["yaw"], dtype=np.float64))
+    pose = np.asarray(
+        [
+            np.interp(stamp, stamps, odom["x"]),
+            np.interp(stamp, stamps, odom["y"]),
+            (np.interp(stamp, stamps, yaw_unwrapped) + np.pi) % (2.0 * np.pi) - np.pi,
+        ],
+        dtype=np.float32,
+    )
+    twist = np.asarray(
+        [
+            np.interp(stamp, stamps, odom["vx"]),
+            np.interp(stamp, stamps, odom["vy"]),
+            np.interp(stamp, stamps, odom["wz"]),
+        ],
+        dtype=np.float32,
+    )
+    return pose, twist
 
 
 def _command_values(columns: dict[str, np.ndarray]) -> np.ndarray:
@@ -292,6 +345,7 @@ def _derive_risks(
     commands: np.ndarray,
     local_cost: np.ndarray,
     *,
+    dt: float,
     collision_threshold: float,
     high_cost_threshold: float,
     untraversable_threshold: float,
@@ -304,6 +358,7 @@ def _derive_risks(
     labeler = RiskLabeler(
         RiskLabelerConfig(
             high_cost_threshold=high_cost_threshold,
+            stuck_window=max(1, int(round(0.8 / max(float(dt), 1e-6)))),
         )
     )
     risks = labeler.label_episode(

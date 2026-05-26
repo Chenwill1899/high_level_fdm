@@ -28,6 +28,7 @@ def main() -> None:
         config=GeomappingConversionConfig(
             map_size=int(convert_cfg.get("map_size", cfg["model"].get("map_size", 64))),
             dt=float(data_cfg.get("dt", convert_cfg.get("dt", 0.1))),
+            resample_to_dt=bool(convert_cfg.get("resample_to_dt", False)),
             map_layer=str(convert_cfg.get("map_layer", "reward_cost")),
             map_max_age_s=float(convert_cfg.get("map_max_age_s", 0.75)),
             map_max_cost=float(convert_cfg.get("map_max_cost", 100.0)),

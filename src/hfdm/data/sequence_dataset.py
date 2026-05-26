@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
@@ -39,9 +41,11 @@ class FdmSequenceDataset(Dataset):
         if max_episodes is not None:
             episode_files = episode_files[:max_episodes]
         self.episode_paths = [self.base_dir / p for p in episode_files]
-        self.episodes: list[Episode] = [Episode.load(p) for p in self.episode_paths]
+        self._cache_capacity = int(os.getenv("HFDM_EPISODE_CACHE_SIZE", "8"))
+        self._episode_cache: OrderedDict[int, Episode] = OrderedDict()
         self.index: list[tuple[int, int]] = []
-        for ei, ep in enumerate(self.episodes):
+        for ei, ep in enumerate(self.episode_paths):
+            ep = self._load_episode(ei)
             t_total = len(ep.states)
             start = self.history_len - 1
             stop = t_total - self.horizon - 1
@@ -55,7 +59,7 @@ class FdmSequenceDataset(Dataset):
 
     def __getitem__(self, idx: int) -> dict[str, torch.Tensor]:
         ei, t = self.index[idx]
-        ep = self.episodes[ei]
+        ep = self._load_episode(ei)
         h0 = t - self.history_len + 1
         h1 = t + 1
         f0 = t + 1
@@ -81,6 +85,18 @@ class FdmSequenceDataset(Dataset):
             "target_risk": torch.from_numpy(target_risk.astype(np.float32)),
             "valid_mask": torch.from_numpy(valid_mask),
         }
+
+    def _load_episode(self, episode_idx: int) -> Episode:
+        cached = self._episode_cache.get(episode_idx)
+        if cached is not None:
+            self._episode_cache.move_to_end(episode_idx)
+            return cached
+
+        ep = Episode.load(self.episode_paths[episode_idx])
+        self._episode_cache[episode_idx] = ep
+        if len(self._episode_cache) > self._cache_capacity:
+            self._episode_cache.popitem(last=False)
+        return ep
 
 
 def write_manifest(dataset_dir: str | Path, train_files: list[Path], val_files: list[Path], metadata: dict[str, Any]) -> Path:

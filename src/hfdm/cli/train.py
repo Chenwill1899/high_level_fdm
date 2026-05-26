@@ -36,10 +36,11 @@ def main() -> None:
         horizon=cfg["data"]["horizon"],
         stride=cfg["data"].get("stride", 1),
     )
+    shuffle_train = bool(cfg["data"].get("shuffle", True))
     train_loader = DataLoader(
         train_ds,
         batch_size=cfg["train"].get("batch_size", 256),
-        shuffle=True,
+        shuffle=shuffle_train,
         num_workers=cfg["train"].get("num_workers", 0),
         pin_memory=(device.type == "cuda"),
     )
